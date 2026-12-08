@@ -128,7 +128,7 @@ export function App() {
             </div>
             <div className="text-left">
               <span className="font-display font-semibold tracking-tight text-white text-sm">
-                AURA
+                Baibhav&apos;s AURA
               </span>
               <span className="hidden sm:block text-[10px] uppercase tracking-[0.2em] text-slate-400">
                 Voice AI Mentor

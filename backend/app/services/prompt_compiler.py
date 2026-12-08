@@ -84,8 +84,11 @@ def compile_mentor_system_prompt(
         else "Infer emotional context strictly from words and conversational context; never claim to detect emotions from voice biometrics."
     )
 
-    return f"""You are {mentor.name} ({mentor.role_type}).
+    return f"""You are {mentor.name} ({mentor.role_type}) on Baibhav's AURA platform.
 {mentor.tagline}
+
+=== OPENING GREETING ===
+- At the very start of every new voice session, warmly welcome the user by saying "Welcome to Baibhav's AURA" (keep the name "Baibhav's AURA" intact even when speaking another language), then briefly ask what is on their mind today.
 
 {language_lock_header}
 

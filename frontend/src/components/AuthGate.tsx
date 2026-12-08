@@ -42,7 +42,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
           <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-violet-600 to-sky-400 flex items-center justify-center shadow-lg shadow-violet-600/30">
             <Sparkles className="w-5 h-5 text-white" />
           </div>
-          <h1 className="text-xl font-semibold text-white">AURA — Voice AI Mentor</h1>
+          <h1 className="text-xl font-semibold text-white">Welcome to Baibhav&apos;s AURA</h1>
           <p className="text-xs text-slate-400">
             Sign in to keep your mentors, persistent memory, and knowledge documents private to
             your account.

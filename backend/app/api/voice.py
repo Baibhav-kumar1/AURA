@@ -288,4 +288,5 @@ async def gemini_live_websocket(
             mentor_id=mentor.id if mentor else None,
             session_id=session.id,
             openai_api_key=creds["openai_api_key"],
+            language=language or (mentor.language if mentor else ""),
         )

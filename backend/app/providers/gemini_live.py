@@ -112,6 +112,7 @@ async def relay_gemini_live_session(
     mentor_id: Optional[str],
     session_id: str,
     openai_api_key: str = "",
+    language: str = "",
 ) -> None:
     """
     Secure server-side WebSocket bridge between the browser and Google Gemini Live API
@@ -196,6 +197,33 @@ async def relay_gemini_live_session(
 
                     if "setupComplete" in data:
                         await client_ws.send_json({"type": "ready", "provider": "gemini", "voice": resolved_voice})
+                        lang_note = (
+                            f" in {language} ONLY"
+                            if language and not language.lower().startswith("auto")
+                            else ""
+                        )
+                        await gemini_ws.send(
+                            json.dumps(
+                                {
+                                    "clientContent": {
+                                        "turns": [
+                                            {
+                                                "role": "user",
+                                                "parts": [
+                                                    {
+                                                        "text": (
+                                                            f"[Session connected] Speak first{lang_note}: warmly greet the user "
+                                                            "with 'Welcome to Baibhav's AURA' and briefly ask how you can help today."
+                                                        )
+                                                    }
+                                                ],
+                                            }
+                                        ],
+                                        "turnComplete": True,
+                                    }
+                                }
+                            )
+                        )
                         continue
 
                     if "toolCall" in data:

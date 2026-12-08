@@ -208,6 +208,17 @@ export class RealtimeVoiceClient {
 
     dc.onopen = () => {
       this.setState('listening');
+      const langNote = this.lockedLanguage
+        ? ` Speak strictly in ${this.lockedLanguage} ONLY.`
+        : '';
+      dc.send(
+        JSON.stringify({
+          type: 'response.create',
+          response: {
+            instructions: `Warmly welcome the user aloud right now by saying "Welcome to Baibhav's AURA" and briefly asking what is on their mind today.${langNote}`,
+          },
+        }),
+      );
     };
 
     dc.onmessage = (event) => {
