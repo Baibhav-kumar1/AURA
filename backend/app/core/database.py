@@ -64,12 +64,18 @@ async def _ensure_owner_id_columns(conn) -> None:
 
 
 async def init_db() -> None:
-    """Create tables, apply safe schema upgrades, and enable pgvector when on PostgreSQL."""
+    """Create tables, apply safe schema upgrades, and enable pgvector when available."""
     from app.models import db as _models  # noqa: F401
 
+    if settings.is_postgres:
+        try:
+            async with engine.begin() as ext_conn:
+                await ext_conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        except Exception:
+            # Managed Postgres instances without pgvector still work via JSON vector storage
+            pass
+
     async with engine.begin() as conn:
-        if settings.is_postgres:
-            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
         await _ensure_owner_id_columns(conn)
 

@@ -1,6 +1,7 @@
 services:
   - type: web
     name: aura-mentor-backend
+    plan: free
     runtime: docker
     rootDir: backend
     dockerfilePath: ./Dockerfile
@@ -12,6 +13,8 @@ services:
         value: "true"
       - key: JWT_SECRET
         generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
       - key: DEFAULT_VOICE_PROVIDER
         value: gemini
       - key: OPENAI_API_KEY
