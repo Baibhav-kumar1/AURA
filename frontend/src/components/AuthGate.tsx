@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Lock, Sparkles } from 'lucide-react';
 import { api, setAuthToken } from '../api/client';
 import type { AuthUser } from '../types';
+import { AmbientBackdrop } from './AmbientBackdrop';
 
 interface AuthGateProps {
   onAuthenticated: (user: AuthUser) => void;
@@ -34,7 +35,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#060913] text-slate-100 flex items-center justify-center px-4">
+    <div className="relative min-h-screen text-slate-100 flex items-center justify-center px-4">
+      <AmbientBackdrop />
       <div className="glass-panel rounded-3xl max-w-md w-full p-7 space-y-6">
         <div className="flex flex-col items-center text-center space-y-2">
           <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-violet-600 to-sky-400 flex items-center justify-center shadow-lg shadow-violet-600/30">

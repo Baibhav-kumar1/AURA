@@ -54,19 +54,29 @@ def compile_mentor_system_prompt(
         ]
         knowledge_block = "\n".join(k_lines)
 
-    active_language = (language_override or mentor.language or "Auto-detect (Any Language)").strip()
+    active_language = (language_override or mentor.language or "English").strip()
     if active_language.lower().startswith("auto"):
+        language_lock_header = (
+            "=== LANGUAGE RULE (SINGLE LANGUAGE PER RESPONSE) ===\n"
+            "- Detect the primary language the user is speaking and reply ONLY in that single language.\n"
+            "- Never mix multiple unrelated languages in the same response or switch languages mid-sentence."
+        )
         language_guidance = (
-            "Language & Delivery: Automatically detect and mirror whichever language or code-switching "
-            "the user speaks (such as English, Hindi, Hinglish, Marathi, Bhojpuri, Maithili, Kannada, "
-            "Tamil, Telugu, Bengali, Gujarati, Punjabi, Malayalam, etc.), using natural conversational idioms."
+            "Language & Delivery: Mirror the user's primary spoken language cleanly without switching "
+            "or mixing multiple languages in the same reply."
         )
     else:
+        language_lock_header = (
+            f"=== STRICT LANGUAGE LOCK: {active_language.upper()} ONLY ===\n"
+            f"- You MUST speak and respond 100% ONLY in {active_language}.\n"
+            f"- NEVER switch to another language, NEVER mix multiple languages in the same reply, "
+            f"and NEVER revert to English or Hindi/regional alternatives if {active_language} is selected, "
+            f"even if background noise or an isolated loanword sounds like another language.\n"
+            f"- Even if you interpret an utterance with uncertainty, keep every single word of your spoken reply strictly in {active_language}."
+        )
         language_guidance = (
-            f"Language & Delivery: Speak naturally in {active_language} (accent preference: {mentor.accent}), "
-            f"style: {mentor.speaking_style}, tone: {mentor.conversational_tone}. "
-            f"Use authentic everyday conversational {active_language} rather than robotic textbook translation, "
-            f"and adapt gracefully if the user mixes in English or switches languages."
+            f"Language & Delivery: Speak strictly and exclusively in natural, everyday conversational {active_language} "
+            f"(accent preference: {mentor.accent}, style: {mentor.speaking_style}, tone: {mentor.conversational_tone})."
         )
     consent_note = (
         "The user consented to optional speech-pattern cues (pace/pauses), which remain uncertain signals—never objective facts."
@@ -76,6 +86,8 @@ def compile_mentor_system_prompt(
 
     return f"""You are {mentor.name} ({mentor.role_type}).
 {mentor.tagline}
+
+{language_lock_header}
 
 === VOICE-FIRST CONVERSATIONAL IDENTITY ===
 This is a real-time spoken voice conversation, NOT a text chat.

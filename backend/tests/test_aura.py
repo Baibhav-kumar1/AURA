@@ -71,6 +71,19 @@ async def test_mentor_studio_versioning_and_prompt_compilation():
         assert restored.status_code == 200
         assert restored.json()["custom_instructions"] == original_instructions
 
+        from app.services.prompt_compiler import compile_mentor_system_prompt
+        from app.models.db import Mentor
+
+        dummy = Mentor(
+            owner_id="local-owner",
+            slug="lang-test",
+            name="Test",
+            language="English",
+        )
+        locked = compile_mentor_system_prompt(dummy, language_override="Kannada")
+        assert "STRICT LANGUAGE LOCK: KANNADA ONLY" in locked
+        assert "NEVER switch to another language" in locked
+
 
 def test_emotional_intelligence_engine_uncertainty_and_crisis():
     confused = emotion_engine.analyze("I'm really confused and lost on how this works.")

@@ -36,6 +36,7 @@ interface VoiceStageProps {
   catalog: VoiceCatalog | null;
   onOpenSettings: () => void;
   onSessionSaved: () => void;
+  onOrbStateChange?: (state: OrbState) => void;
 }
 
 const STATE_LABEL: Record<OrbState, string> = {
@@ -55,6 +56,7 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
   catalog,
   onOpenSettings,
   onSessionSaved,
+  onOrbStateChange,
 }) => {
   const [orbState, setOrbState] = useState<OrbState>('idle');
   const [inputLevel, setInputLevel] = useState(0);
@@ -65,7 +67,7 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
   const [mode, setMode] = useState<ConversationMode>('mentor');
   const [provider, setProvider] = useState<VoiceProvider>('openai');
   const [voiceName, setVoiceName] = useState<string>('sage');
-  const [language, setLanguage] = useState<string>('Auto-detect (Any Language)');
+  const [language, setLanguage] = useState<string>('English');
   const [muted, setMuted] = useState(false);
   const [durationSec, setDurationSec] = useState(0);
   const [liveCaption, setLiveCaption] = useState<{ role: 'user' | 'assistant'; text: string } | null>(
@@ -94,6 +96,11 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
   const sessionIdRef = useRef<string | null>(null);
   const turnsRef = useRef<TranscriptTurn[]>([]);
   const timerRef = useRef<number | null>(null);
+  const lastMentorIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    onOrbStateChange?.(orbState);
+  }, [orbState, onOrbStateChange]);
 
   useEffect(() => {
     if (activeMentor) {
@@ -114,7 +121,12 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
         ? activeMentor.voice_name
         : voices[0]?.id || (chosenProvider === 'gemini' ? 'Aoede' : 'sage');
       setVoiceName(matchingVoice);
-      setLanguage(activeMentor.language || 'Auto-detect (Any Language)');
+
+      // Only sync language when switching to a different mentor, never clobber user's manual selection
+      if (lastMentorIdRef.current !== activeMentor.id) {
+        lastMentorIdRef.current = activeMentor.id;
+        setLanguage(activeMentor.language || 'English');
+      }
     }
   }, [activeMentor?.id, catalog]);
 
@@ -502,7 +514,7 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
             <button
               type="button"
               onClick={() => void beginConversation()}
-              className="group inline-flex items-center gap-3 rounded-full bg-gradient-to-r from-violet-600 to-sky-500 hover:from-violet-500 hover:to-sky-400 px-7 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25 transition cursor-pointer"
+              className="group relative inline-flex items-center gap-3 rounded-full bg-gradient-to-r from-violet-600 via-indigo-500 to-sky-500 hover:from-violet-500 hover:via-indigo-400 hover:to-sky-400 px-8 py-3.5 text-sm font-semibold text-white shadow-[0_0_35px_rgba(139,92,246,0.42)] hover:shadow-[0_0_45px_rgba(56,189,248,0.5)] border border-white/20 transition-all duration-300 cursor-pointer"
             >
               <Mic className="w-5 h-5 group-hover:scale-110 transition-transform" />
               <span>Talk to Your AI Mentor</span>
@@ -604,7 +616,6 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
           >
             {(
               catalog?.languages || [
-                'Auto-detect (Any Language)',
                 'English',
                 'Hindi',
                 'Hinglish',
@@ -612,10 +623,11 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
                 'Bhojpuri',
                 'Maithili',
                 'Kannada',
+                'Auto-detect (Any Language)',
               ]
             ).map((lang) => (
               <option key={lang} value={lang} className="bg-slate-900">
-                Language: {lang}
+                {lang.startsWith('Auto') ? `Language: ${lang}` : `Language: ${lang} (Locked)`}
               </option>
             ))}
           </select>

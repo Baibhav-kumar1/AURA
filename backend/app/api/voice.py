@@ -198,6 +198,7 @@ async def start_voice_session(
             "mentor_id": mentor.id,
             "mentor_name": mentor.name,
             "mode": payload.mode,
+            "language": payload.language or mentor.language,
             "memories_loaded": len(memories),
             **rt,
         }

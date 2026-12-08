@@ -10,14 +10,14 @@ interface AIOrbProps {
   onClick?: () => void;
 }
 
-const STATE_PALETTE: Record<OrbState, { core: string; ring: string; glow: string }> = {
-  idle: { core: '#8B5CF6', ring: '#38BDF8', glow: 'rgba(139, 92, 246, 0.25)' },
-  connecting: { core: '#6366F1', ring: '#38BDF8', glow: 'rgba(99, 102, 241, 0.35)' },
-  listening: { core: '#38BDF8', ring: '#818CF8', glow: 'rgba(56, 189, 248, 0.38)' },
-  processing: { core: '#A855F7', ring: '#60A5FA', glow: 'rgba(168, 85, 247, 0.38)' },
-  speaking: { core: '#8B5CF6', ring: '#C084FC', glow: 'rgba(139, 92, 246, 0.48)' },
-  interrupted: { core: '#F472B6', ring: '#38BDF8', glow: 'rgba(244, 114, 182, 0.42)' },
-  disconnected: { core: '#475569', ring: '#334155', glow: 'rgba(71, 85, 105, 0.18)' },
+const STATE_PALETTE: Record<OrbState, { core: string; secondary: string; ring: string; glow: string }> = {
+  idle: { core: '#8B5CF6', secondary: '#38BDF8', ring: '#6366F1', glow: 'rgba(139, 92, 246, 0.32)' },
+  connecting: { core: '#6366F1', secondary: '#38BDF8', ring: '#818CF8', glow: 'rgba(99, 102, 241, 0.42)' },
+  listening: { core: '#38BDF8', secondary: '#818CF8', ring: '#22D3EE', glow: 'rgba(56, 189, 248, 0.46)' },
+  processing: { core: '#A855F7', secondary: '#38BDF8', ring: '#C084FC', glow: 'rgba(168, 85, 247, 0.44)' },
+  speaking: { core: '#9333EA', secondary: '#38BDF8', ring: '#C084FC', glow: 'rgba(147, 51, 234, 0.56)' },
+  interrupted: { core: '#F472B6', secondary: '#38BDF8', ring: '#FB7185', glow: 'rgba(244, 114, 182, 0.48)' },
+  disconnected: { core: '#475569', secondary: '#334155', ring: '#334155', glow: 'rgba(71, 85, 105, 0.18)' },
 };
 
 export const AIOrb: React.FC<AIOrbProps> = ({
@@ -45,8 +45,8 @@ export const AIOrb: React.FC<AIOrbProps> = ({
     let smoothAmp = 0;
 
     const render = () => {
-      const dpr = window.devicePixelRatio || 1;
-      const size = 320;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const size = 340;
       if (canvas.width !== size * dpr) {
         canvas.width = size * dpr;
         canvas.height = size * dpr;
@@ -58,87 +58,111 @@ export const AIOrb: React.FC<AIOrbProps> = ({
       const palette = STATE_PALETTE[curState] || STATE_PALETTE.idle;
       const targetAmp =
         curState === 'speaking'
-          ? Math.min(1, output * 2.6 + 0.15)
+          ? Math.min(1, output * 2.7 + 0.18)
           : curState === 'listening'
-            ? Math.min(1, input * 2.4 + 0.08)
+            ? Math.min(1, input * 2.5 + 0.1)
             : curState === 'processing'
-              ? 0.25
+              ? 0.28
               : curState === 'interrupted'
-                ? 0.55
-                : 0.04;
+                ? 0.6
+                : 0.05;
 
       smoothAmp += (targetAmp - smoothAmp) * 0.16;
-      phase += curState === 'processing' ? 0.045 : curState === 'speaking' ? 0.032 : 0.015;
+      phase += curState === 'processing' ? 0.05 : curState === 'speaking' ? 0.036 : 0.016;
 
       const cx = size / 2;
       const cy = size / 2;
-      const baseRadius = 84 + smoothAmp * 20;
+      const baseRadius = 86 + smoothAmp * 20;
 
-      // Ambient outer radial bloom
-      const bloom = ctx.createRadialGradient(cx, cy, baseRadius * 0.35, cx, cy, baseRadius * 1.75);
+      // Deep volumetric halo
+      const bloom = ctx.createRadialGradient(cx, cy, baseRadius * 0.3, cx, cy, baseRadius * 1.85);
       bloom.addColorStop(0, palette.glow);
-      bloom.addColorStop(1, 'rgba(6, 9, 19, 0)');
+      bloom.addColorStop(0.55, 'rgba(56, 189, 248, 0.09)');
+      bloom.addColorStop(1, 'rgba(3, 5, 13, 0)');
       ctx.fillStyle = bloom;
       ctx.beginPath();
-      ctx.arc(cx, cy, baseRadius * 1.75, 0, Math.PI * 2);
+      ctx.arc(cx, cy, baseRadius * 1.85, 0, Math.PI * 2);
       ctx.fill();
 
-      // Organic harmonic rings
-      const rings = curState === 'disconnected' ? 1 : 3;
+      // Subtle rotating dashed telemetry halo
+      if (curState !== 'disconnected') {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(phase * 0.35);
+        ctx.setLineDash([4, 10]);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, baseRadius + 30, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Multi-shell organic plasma rings
+      const rings = curState === 'disconnected' ? 1 : 4;
       for (let r = 0; r < rings; r++) {
         ctx.beginPath();
-        const points = 96;
-        const ringOffset = r * 1.4;
-        const ampScale = (curState === 'idle' ? 2.5 : 4 + smoothAmp * 16) * (1 - r * 0.2);
+        const points = 110;
+        const ringOffset = r * 1.25;
+        const ampScale = (curState === 'idle' ? 2.4 : 4.2 + smoothAmp * 16) * (1 - r * 0.16);
 
         for (let i = 0; i <= points; i++) {
           const angle = (i / points) * Math.PI * 2;
           const wave =
-            Math.sin(angle * (3 + r) + phase * (1.2 + r * 0.35) + ringOffset) * ampScale +
-            Math.cos(angle * 5 - phase * 0.9) * (ampScale * 0.45);
-          const rad = baseRadius + r * 8 + wave;
+            Math.sin(angle * (3 + r) + phase * (1.2 + r * 0.3) + ringOffset) * ampScale +
+            Math.cos(angle * 6 - phase * 0.85) * (ampScale * 0.42);
+          const rad = baseRadius + r * 7 + wave;
           const x = cx + Math.cos(angle) * rad;
           const y = cy + Math.sin(angle) * rad;
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
         ctx.closePath();
-        ctx.strokeStyle = r === 0 ? (accentColor || palette.core) : palette.ring;
-        ctx.globalAlpha = curState === 'disconnected' ? 0.3 : 0.65 - r * 0.18;
-        ctx.lineWidth = r === 0 ? 2.2 : 1.3;
+        ctx.strokeStyle = r === 0 ? accentColor || palette.core : r % 2 === 1 ? palette.secondary : palette.ring;
+        ctx.globalAlpha = curState === 'disconnected' ? 0.28 : 0.72 - r * 0.15;
+        ctx.lineWidth = r === 0 ? 2.4 : 1.25;
         ctx.stroke();
       }
 
-      // Inner luminous core sphere
+      // Core 3D glassmorphic plasma sphere
       ctx.globalAlpha = 1;
+      const coreR = baseRadius * 0.88;
       const coreGrad = ctx.createRadialGradient(
-        cx - baseRadius * 0.22,
-        cy - baseRadius * 0.25,
-        8,
+        cx - coreR * 0.28,
+        cy - coreR * 0.3,
+        6,
         cx,
         cy,
-        baseRadius * 0.92,
+        coreR,
       );
-      coreGrad.addColorStop(0, '#E0E7FF');
-      coreGrad.addColorStop(0.35, accentColor || palette.core);
-      coreGrad.addColorStop(0.8, 'rgba(30, 27, 75, 0.72)');
-      coreGrad.addColorStop(1, 'rgba(6, 9, 19, 0.9)');
+      coreGrad.addColorStop(0, '#F5F3FF');
+      coreGrad.addColorStop(0.24, accentColor || palette.core);
+      coreGrad.addColorStop(0.62, 'rgba(56, 189, 248, 0.38)');
+      coreGrad.addColorStop(0.86, 'rgba(24, 24, 66, 0.82)');
+      coreGrad.addColorStop(1, 'rgba(6, 9, 22, 0.96)');
 
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
-      ctx.arc(cx, cy, baseRadius * 0.88, 0, Math.PI * 2);
+      ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Processing orbital dot
+      // Inner specular rim highlight
+      ctx.strokeStyle = 'rgba(224, 231, 255, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR - 1, -Math.PI * 0.85, -Math.PI * 0.18);
+      ctx.stroke();
+
+      // Processing / connecting orbital satellites
       if (curState === 'processing' || curState === 'connecting') {
-        const orbitR = baseRadius + 22;
-        for (let k = 0; k < 2; k++) {
-          const a = phase * 2.2 + k * Math.PI;
+        const orbitR = baseRadius + 24;
+        for (let k = 0; k < 3; k++) {
+          const a = phase * 2.4 + (k * Math.PI * 2) / 3;
           const px = cx + Math.cos(a) * orbitR;
           const py = cy + Math.sin(a) * orbitR;
-          ctx.fillStyle = '#38BDF8';
+          ctx.fillStyle = k === 0 ? '#38BDF8' : '#C084FC';
           ctx.beginPath();
-          ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+          ctx.arc(px, py, 3, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -155,8 +179,8 @@ export const AIOrb: React.FC<AIOrbProps> = ({
       type="button"
       onClick={onClick}
       aria-label="Talk to your AI Mentor"
-      whileHover={{ scale: 1.02 }}
-      whileTap={{ scale: 0.97 }}
+      whileHover={{ scale: 1.025 }}
+      whileTap={{ scale: 0.965 }}
       animate={{
         scale:
           state === 'interrupted'
@@ -165,10 +189,10 @@ export const AIOrb: React.FC<AIOrbProps> = ({
               ? 1 + Math.min(0.08, outputLevel * 0.16)
               : 1,
       }}
-      transition={{ duration: 0.25 }}
+      transition={{ duration: 0.24 }}
       className="relative flex items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70 cursor-pointer"
     >
-      <canvas ref={canvasRef} className="w-[280px] h-[280px] sm:w-[320px] sm:h-[320px]" />
+      <canvas ref={canvasRef} className="w-[270px] h-[270px] sm:w-[340px] sm:h-[340px]" />
     </motion.button>
   );
 };

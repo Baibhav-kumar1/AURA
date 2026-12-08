@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Brain, KeyRound, LogOut, Mic, Sliders, Sparkles } from 'lucide-react';
 import { api, getAuthToken, setAuthToken } from './api/client';
+import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { AuthGate } from './components/AuthGate';
 import { KnowledgeCenter } from './components/KnowledgeCenter';
 import { MemoryDashboard } from './components/MemoryDashboard';
@@ -8,7 +9,7 @@ import { MentorStudio } from './components/MentorStudio';
 import { ProviderSettingsModal } from './components/ProviderSettingsModal';
 import { SessionInsights } from './components/SessionInsights';
 import { VoiceStage } from './components/VoiceStage';
-import type { AuthConfig, AuthUser, Mentor, VoiceCatalog } from './types';
+import type { AuthConfig, AuthUser, Mentor, OrbState, VoiceCatalog } from './types';
 
 type TabId = 'voice' | 'studio' | 'memory' | 'knowledge' | 'insights';
 
@@ -22,6 +23,7 @@ export function App() {
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [orbState, setOrbState] = useState<OrbState>('idle');
 
   const loadAll = async () => {
     const [mentorList, voiceCat] = await Promise.all([
@@ -111,9 +113,10 @@ export function App() {
   const canManageProviders = !authConfig.auth_required || Boolean(currentUser?.is_admin);
 
   return (
-    <div className="min-h-screen bg-[#060913] text-slate-100 flex flex-col">
+    <div className="relative min-h-screen text-slate-100 flex flex-col">
+      <AmbientBackdrop orbState={orbState} />
       {/* Minimal Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/70 bg-[#060913]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#040712]/65 backdrop-blur-2xl">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"
@@ -195,6 +198,7 @@ export function App() {
             onSessionSaved={() => {
               // refreshed when visiting Insights
             }}
+            onOrbStateChange={setOrbState}
           />
         )}
         {tab === 'studio' && (

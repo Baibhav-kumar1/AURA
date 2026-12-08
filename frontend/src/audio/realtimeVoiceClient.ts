@@ -99,6 +99,7 @@ export class RealtimeVoiceClient {
   private turns: TranscriptTurn[] = [];
   private voiceSignalsConsented = false;
   private bargeInCount = 0;
+  private lockedLanguage = '';
 
   constructor(callbacks: VoiceClientCallbacks) {
     this.callbacks = callbacks;
@@ -115,6 +116,10 @@ export class RealtimeVoiceClient {
   ): Promise<void> {
     this.sessionInfo = sessionInfo;
     this.voiceSignalsConsented = options.voiceSignalsConsented;
+    this.lockedLanguage =
+      sessionInfo.language && !sessionInfo.language.toLowerCase().startsWith('auto')
+        ? sessionInfo.language
+        : '';
     this.turns = [];
     this.bargeInCount = 0;
     this.setState('connecting');
@@ -481,11 +486,16 @@ export class RealtimeVoiceClient {
         this.dataChannel.readyState === 'open' &&
         (analysis.safety_flag || analysis.primary_hypothesis)
       ) {
+        const langReminder = this.lockedLanguage
+          ? ` [STRICT LANGUAGE LOCK: Reply ONLY in ${this.lockedLanguage}. Never switch or mix languages.]`
+          : '';
         const guidance = analysis.crisis_guidance
-          ? `SAFETY PRIORITY: ${analysis.crisis_guidance}`
+          ? `SAFETY PRIORITY: ${analysis.crisis_guidance}${langReminder}`
           : `EMOTIONAL CONTEXT HYPOTHESIS (${analysis.confidence_level} confidence): Possible ${
               analysis.primary_hypothesis
-            }. Stance: ${analysis.recommended_stance}. ${analysis.response_adaptation_rules.join(' ')}`;
+            }. Stance: ${analysis.recommended_stance}. ${analysis.response_adaptation_rules.join(
+              ' ',
+            )}${langReminder}`;
         this.dataChannel.send(
           JSON.stringify({
             type: 'conversation.item.create',
