@@ -97,11 +97,26 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
 
   useEffect(() => {
     if (activeMentor) {
-      setProvider(activeMentor.voice_provider || 'openai');
-      setVoiceName(activeMentor.voice_name || 'sage');
+      let chosenProvider: VoiceProvider = activeMentor.voice_provider || 'openai';
+      if (catalog) {
+        const isPreferredConfigured =
+          chosenProvider === 'openai'
+            ? catalog.providers.openai.configured
+            : catalog.providers.gemini.configured;
+        if (!isPreferredConfigured) {
+          if (catalog.providers.gemini.configured) chosenProvider = 'gemini';
+          else if (catalog.providers.openai.configured) chosenProvider = 'openai';
+        }
+      }
+      setProvider(chosenProvider);
+      const voices = catalog?.voices[chosenProvider] || [];
+      const matchingVoice = voices.some((v) => v.id === activeMentor.voice_name)
+        ? activeMentor.voice_name
+        : voices[0]?.id || (chosenProvider === 'gemini' ? 'Aoede' : 'sage');
+      setVoiceName(matchingVoice);
       setLanguage(activeMentor.language || 'Auto-detect (Any Language)');
     }
-  }, [activeMentor?.id]);
+  }, [activeMentor?.id, catalog]);
 
   useEffect(() => {
     const isLive = orbState !== 'idle' && orbState !== 'disconnected';
