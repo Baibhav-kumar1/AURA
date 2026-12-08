@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Dict
+import asyncio
+import time
+from typing import Any, Dict, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket
 from pydantic import BaseModel
@@ -29,6 +31,24 @@ from app.services.prompt_compiler import compile_mentor_system_prompt
 from app.services.rag_service import search_knowledge
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
+_SESSION_PROMPT_CACHE: Dict[str, Tuple[float, str]] = {}
+
+
+def _cache_prompt(session_id: str, instructions: str) -> None:
+    now = time.monotonic()
+    # Prune stale entries
+    stale = [k for k, (ts, _) in _SESSION_PROMPT_CACHE.items() if now - ts > 180]
+    for k in stale:
+        _SESSION_PROMPT_CACHE.pop(k, None)
+    _SESSION_PROMPT_CACHE[session_id] = (now, instructions)
+
+
+def _pop_cached_prompt(session_id: str) -> str | None:
+    entry = _SESSION_PROMPT_CACHE.pop(session_id, None)
+    if not entry:
+        return None
+    ts, instructions = entry
+    return instructions if (time.monotonic() - ts) <= 180 else None
 
 
 class ToolExecuteRequest(BaseModel):
@@ -134,25 +154,27 @@ async def start_voice_session(
     provider = payload.provider or mentor.voice_provider or creds["default_voice_provider"] or "openai"
     voice_name = payload.voice_name or mentor.voice_name
 
-    # Pre-fetch persistent memories & knowledge highlights for immediate conversational continuity
-    memories = await search_memories(
-        db=db,
-        query="",
-        owner_id=user_id,
-        mentor_id=mentor.id,
-        approved_only=True,
-        limit=10,
-        openai_api_key=creds["openai_api_key"],
-        gemini_api_key=creds["gemini_api_key"],
-    )
-    knowledge_highlights = await search_knowledge(
-        db=db,
-        query=f"{mentor.role_type} strategy goals context",
-        owner_id=user_id,
-        mentor_id=mentor.id,
-        top_k=3,
-        openai_api_key=creds["openai_api_key"],
-        gemini_api_key=creds["gemini_api_key"],
+    # Pre-fetch persistent memories & knowledge highlights concurrently
+    memories, knowledge_highlights = await asyncio.gather(
+        search_memories(
+            db=db,
+            query="",
+            owner_id=user_id,
+            mentor_id=mentor.id,
+            approved_only=True,
+            limit=10,
+            openai_api_key=creds["openai_api_key"],
+            gemini_api_key=creds["gemini_api_key"],
+        ),
+        search_knowledge(
+            db=db,
+            query=f"{mentor.role_type} strategy goals context",
+            owner_id=user_id,
+            mentor_id=mentor.id,
+            top_k=3,
+            openai_api_key=creds["openai_api_key"],
+            gemini_api_key=creds["gemini_api_key"],
+        ),
     )
 
     instructions = compile_mentor_system_prompt(
@@ -176,6 +198,7 @@ async def start_voice_session(
     db.add(session)
     await db.commit()
     await db.refresh(session)
+    _cache_prompt(session.id, instructions)
 
     if provider == "openai":
         if not creds["openai_api_key"]:
@@ -256,27 +279,29 @@ async def gemini_live_websocket(
             await websocket.close()
             return
 
-        memories = await search_memories(
-            db=db,
-            query="",
-            owner_id=user_id,
-            mentor_id=mentor.id if mentor else None,
-            approved_only=True,
-            limit=10,
-            openai_api_key=creds["openai_api_key"],
-            gemini_api_key=creds["gemini_api_key"],
-        )
-        instructions = (
-            compile_mentor_system_prompt(
-                mentor=mentor,
-                mode=mode,
-                memories=memories,
-                voice_signals_consented=voice_signals_consented,
-                language_override=language or None,
+        instructions = _pop_cached_prompt(session.id)
+        if not instructions:
+            memories = await search_memories(
+                db=db,
+                query="",
+                owner_id=user_id,
+                mentor_id=mentor.id if mentor else None,
+                approved_only=True,
+                limit=10,
+                openai_api_key=creds["openai_api_key"],
+                gemini_api_key=creds["gemini_api_key"],
             )
-            if mentor
-            else "You are an emotionally intelligent AI mentor."
-        )
+            instructions = (
+                compile_mentor_system_prompt(
+                    mentor=mentor,
+                    mode=mode,
+                    memories=memories,
+                    voice_signals_consented=voice_signals_consented,
+                    language_override=language or None,
+                )
+                if mentor
+                else "You are an emotionally intelligent AI mentor."
+            )
         chosen_voice = voice or (mentor.voice_name if mentor else "Aoede")
         await relay_gemini_live_session(
             client_ws=websocket,

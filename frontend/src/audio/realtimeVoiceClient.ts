@@ -39,8 +39,8 @@ class Pcm16CaptureProcessor extends AudioWorkletProcessor {
         this.buffer.push(s < 0 ? s * 0x8000 : s * 0x7fff);
       }
     }
-    if (this.buffer.length >= 640) {
-      const chunk = new Int16Array(this.buffer.splice(0, 640));
+    if (this.buffer.length >= 320) {
+      const chunk = new Int16Array(this.buffer.splice(0, 320));
       this.port.postMessage(chunk.buffer, [chunk.buffer]);
     }
     return true;
@@ -124,7 +124,7 @@ export class RealtimeVoiceClient {
     this.bargeInCount = 0;
     this.setState('connecting');
 
-    this.audioCtx = new AudioContext();
+    this.audioCtx = new AudioContext({ latencyHint: 'interactive' });
     if (this.audioCtx.state === 'suspended') {
       await this.audioCtx.resume();
     }
@@ -215,7 +215,7 @@ export class RealtimeVoiceClient {
         JSON.stringify({
           type: 'response.create',
           response: {
-            instructions: `Warmly welcome the user aloud right now by saying "Welcome to Baibhav's AURA" and briefly asking what is on their mind today.${langNote}`,
+            instructions: `Warmly welcome the user aloud right now by saying "Welcome to Vaibhav's AURA" (always pronounce the creator's name as "Vaibhav" with a soft V, never a hard B) and briefly asking what is on their mind today.${langNote}`,
           },
         }),
       );
@@ -387,16 +387,21 @@ export class RealtimeVoiceClient {
     micSource.connect(this.workletNode);
 
     const ws = new WebSocket(url);
+    ws.binaryType = 'arraybuffer';
     this.ws = ws;
     this.nextPlayTime = this.audioCtx.currentTime;
 
     this.workletNode.port.onmessage = (ev) => {
       if (this.muted || ws.readyState !== WebSocket.OPEN) return;
-      const b64 = arrayBufferToBase64(ev.data as ArrayBuffer);
-      ws.send(JSON.stringify({ type: 'audio_chunk', data: b64 }));
+      ws.send(ev.data as ArrayBuffer);
     };
 
     ws.onmessage = (ev) => {
+      if (ev.data instanceof ArrayBuffer) {
+        this.setState('speaking');
+        this.playGeminiPcm24kBytes(ev.data);
+        return;
+      }
       const msg = JSON.parse(ev.data);
       if (msg.type === 'ready') {
         this.setState('listening');
@@ -440,9 +445,18 @@ export class RealtimeVoiceClient {
     };
   }
 
+  private playGeminiPcm24kBytes(buffer: ArrayBuffer) {
+    const int16 = new Int16Array(buffer);
+    this.schedulePcm24kPlayback(int16);
+  }
+
   private playGeminiPcm24k(base64: string) {
-    if (!this.audioCtx || !this.outputAnalyser) return;
     const int16 = base64ToInt16(base64);
+    this.schedulePcm24kPlayback(int16);
+  }
+
+  private schedulePcm24kPlayback(int16: Int16Array) {
+    if (!this.audioCtx || !this.outputAnalyser || int16.length === 0) return;
     const float32 = new Float32Array(int16.length);
     for (let i = 0; i < int16.length; i++) {
       float32[i] = int16[i] / 32768;
@@ -495,7 +509,7 @@ export class RealtimeVoiceClient {
       if (
         this.dataChannel &&
         this.dataChannel.readyState === 'open' &&
-        (analysis.safety_flag || analysis.primary_hypothesis)
+        (analysis.safety_flag || analysis.confidence_level === 'moderate')
       ) {
         const langReminder = this.lockedLanguage
           ? ` [STRICT LANGUAGE LOCK: Reply ONLY in ${this.lockedLanguage}. Never switch or mix languages.]`

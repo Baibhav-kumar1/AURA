@@ -61,9 +61,9 @@ async def create_openai_ephemeral_session(
                             "transcription": {"model": "gpt-4o-mini-transcribe"},
                             "turn_detection": {
                                 "type": "server_vad",
-                                "threshold": 0.52,
-                                "prefix_padding_ms": 300,
-                                "silence_duration_ms": 550,
+                                "threshold": 0.5,
+                                "prefix_padding_ms": 150,
+                                "silence_duration_ms": 340,
                                 "create_response": True,
                                 "interrupt_response": True,
                             },
@@ -110,9 +110,9 @@ async def create_openai_ephemeral_session(
                 "input_audio_transcription": {"model": "whisper-1"},
                 "turn_detection": {
                     "type": "server_vad",
-                    "threshold": 0.52,
-                    "prefix_padding_ms": 300,
-                    "silence_duration_ms": 550,
+                    "threshold": 0.5,
+                    "prefix_padding_ms": 150,
+                    "silence_duration_ms": 340,
                 },
                 "tools": MENTOR_VOICE_TOOLS,
             }

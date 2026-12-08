@@ -110,12 +110,6 @@ async def search_knowledge(
     openai_api_key: str = "",
     gemini_api_key: str = "",
 ) -> List[Dict[str, Any]]:
-    query_emb = await generate_embedding(
-        query,
-        openai_api_key=openai_api_key,
-        gemini_api_key=gemini_api_key,
-    )
-
     stmt = (
         select(KnowledgeChunk, KnowledgeDocument.title, KnowledgeDocument.doc_type)
         .join(KnowledgeDocument, KnowledgeChunk.document_id == KnowledgeDocument.id)
@@ -128,6 +122,12 @@ async def search_knowledge(
     rows = (await db.execute(stmt)).all()
     if not rows:
         return []
+
+    query_emb = await generate_embedding(
+        query,
+        openai_api_key=openai_api_key,
+        gemini_api_key=gemini_api_key,
+    )
 
     query_terms = set(query.lower().split())
     scored: List[Dict[str, Any]] = []

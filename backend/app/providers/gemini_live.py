@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import ssl
 from typing import Any, Dict, Optional
@@ -24,16 +25,14 @@ def _resolve_gemini_voice(voice_name: str) -> str:
 
 
 def _gemini_function_declarations() -> list[dict[str, Any]]:
-    decls = []
-    for tool in MENTOR_VOICE_TOOLS:
-        decls.append(
-            {
-                "name": tool["name"],
-                "description": tool["description"],
-                "parameters": tool["parameters"],
-            }
-        )
-    return decls
+    return [
+        {
+            "name": tool["name"],
+            "description": tool["description"],
+            "parameters": tool["parameters"],
+        }
+        for tool in MENTOR_VOICE_TOOLS
+    ]
 
 
 async def execute_voice_tool(
@@ -102,6 +101,44 @@ async def execute_voice_tool(
     return {"error": f"Unknown tool: {tool_name}"}
 
 
+def _build_setup_payload(
+    instructions: str,
+    resolved_voice: str,
+    low_latency_tuning: bool = True,
+) -> Dict[str, Any]:
+    gen_config: Dict[str, Any] = {
+        "responseModalities": ["AUDIO"],
+        "speechConfig": {
+            "voiceConfig": {
+                "prebuiltVoiceConfig": {
+                    "voiceName": resolved_voice,
+                }
+            }
+        },
+    }
+    if low_latency_tuning:
+        gen_config["thinkingConfig"] = {"thinkingBudget": 0}
+
+    setup: Dict[str, Any] = {
+        "model": f"models/{settings.GEMINI_LIVE_MODEL}",
+        "generationConfig": gen_config,
+        "systemInstruction": {"parts": [{"text": instructions}]},
+        "inputAudioTranscription": {},
+        "outputAudioTranscription": {},
+        "tools": [{"functionDeclarations": _gemini_function_declarations()}],
+    }
+    if low_latency_tuning:
+        setup["realtimeInputConfig"] = {
+            "automaticActivityDetection": {
+                "disabled": False,
+                "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
+                "silenceDurationMs": 320,
+                "prefixPaddingMs": 100,
+            }
+        }
+    return {"setup": setup}
+
+
 async def relay_gemini_live_session(
     client_ws: WebSocket,
     db: AsyncSession,
@@ -115,10 +152,8 @@ async def relay_gemini_live_session(
     language: str = "",
 ) -> None:
     """
-    Secure server-side WebSocket bridge between the browser and Google Gemini Live API
-    (BidiGenerateContent). Keeps the Gemini API key strictly on the backend and
-    handles real-time 16kHz PCM input, 24kHz PCM output, barge-in interruption events,
-    and live RAG/Memory tool calls.
+    Low-latency bidirectional WebSocket bridge between the browser and Google Gemini Live API.
+    Uses binary PCM16 frames, disabled thinking budget, and fast VAD endpointing.
     """
     gemini_url = (
         "wss://generativelanguage.googleapis.com/ws/"
@@ -126,36 +161,50 @@ async def relay_gemini_live_session(
         f"?key={api_key}"
     )
     resolved_voice = _resolve_gemini_voice(voice_name)
-
     ssl_ctx = ssl.create_default_context(cafile=certifi.where())
 
-    try:
-        async with websockets.connect(gemini_url, ssl=ssl_ctx, max_size=16 * 1024 * 1024) as gemini_ws:
-            setup_msg = {
-                "setup": {
-                    "model": f"models/{settings.GEMINI_LIVE_MODEL}",
-                    "generationConfig": {
-                        "responseModalities": ["AUDIO"],
-                        "speechConfig": {
-                            "voiceConfig": {
-                                "prebuiltVoiceConfig": {
-                                    "voiceName": resolved_voice,
-                                }
-                            }
-                        },
-                    },
-                    "systemInstruction": {"parts": [{"text": instructions}]},
-                    "inputAudioTranscription": {},
-                    "outputAudioTranscription": {},
-                    "tools": [{"functionDeclarations": _gemini_function_declarations()}],
-                }
-            }
-            await gemini_ws.send(json.dumps(setup_msg))
+    async def _run_bridge(low_latency_tuning: bool) -> bool:
+        setup_confirmed = False
+        async with websockets.connect(
+            gemini_url,
+            ssl=ssl_ctx,
+            max_size=16 * 1024 * 1024,
+            compression=None,
+            ping_interval=20,
+        ) as gemini_ws:
+            await gemini_ws.send(
+                json.dumps(_build_setup_payload(instructions, resolved_voice, low_latency_tuning))
+            )
 
             async def client_to_gemini() -> None:
                 while True:
-                    raw = await client_ws.receive_text()
-                    payload = json.loads(raw)
+                    event = await client_ws.receive()
+                    if event.get("type") == "websocket.disconnect":
+                        break
+
+                    raw_bytes = event.get("bytes")
+                    if raw_bytes:
+                        b64_audio = base64.b64encode(raw_bytes).decode("ascii")
+                        await gemini_ws.send(
+                            json.dumps(
+                                {
+                                    "realtimeInput": {
+                                        "mediaChunks": [
+                                            {
+                                                "mimeType": "audio/pcm;rate=16000",
+                                                "data": b64_audio,
+                                            }
+                                        ]
+                                    }
+                                }
+                            )
+                        )
+                        continue
+
+                    raw_text = event.get("text")
+                    if not raw_text:
+                        continue
+                    payload = json.loads(raw_text)
                     msg_type = payload.get("type")
 
                     if msg_type == "audio_chunk":
@@ -192,10 +241,12 @@ async def relay_gemini_live_session(
                         break
 
             async def gemini_to_client() -> None:
+                nonlocal setup_confirmed
                 async for raw_msg in gemini_ws:
                     data = json.loads(raw_msg)
 
                     if "setupComplete" in data:
+                        setup_confirmed = True
                         await client_ws.send_json({"type": "ready", "provider": "gemini", "voice": resolved_voice})
                         lang_note = (
                             f" in {language} ONLY"
@@ -213,7 +264,8 @@ async def relay_gemini_live_session(
                                                     {
                                                         "text": (
                                                             f"[Session connected] Speak first{lang_note}: warmly greet the user "
-                                                            "with 'Welcome to Baibhav's AURA' and briefly ask how you can help today."
+                                                            "with 'Welcome to Vaibhav's AURA' (always pronounce the name as 'Vaibhav' / वैभव, with a soft V) "
+                                                            "and briefly ask how you can help today."
                                                         )
                                                     }
                                                 ],
@@ -279,18 +331,24 @@ async def relay_gemini_live_session(
                     for part in model_turn.get("parts", []):
                         inline = part.get("inlineData")
                         if inline and inline.get("data"):
-                            await client_ws.send_json(
-                                {
-                                    "type": "audio_delta",
-                                    "mimeType": inline.get("mimeType", "audio/pcm;rate=24000"),
-                                    "data": inline["data"],
-                                }
-                            )
+                            pcm_bytes = base64.b64decode(inline["data"])
+                            await client_ws.send_bytes(pcm_bytes)
 
                     if server_content.get("turnComplete"):
                         await client_ws.send_json({"type": "turn_complete"})
 
-            await asyncio.gather(client_to_gemini(), gemini_to_client())
+            try:
+                await asyncio.gather(client_to_gemini(), gemini_to_client())
+            except websockets.exceptions.ConnectionClosed:
+                if not setup_confirmed and low_latency_tuning:
+                    return False
+                raise
+        return True
+
+    try:
+        completed = await _run_bridge(low_latency_tuning=True)
+        if not completed:
+            await _run_bridge(low_latency_tuning=False)
     except WebSocketDisconnect:
         pass
     except Exception as exc:
