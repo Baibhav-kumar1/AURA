@@ -146,15 +146,26 @@ export class RealtimeVoiceClient {
     this.outputAnalyser = this.audioCtx.createAnalyser();
     this.outputAnalyser.fftSize = 256;
 
-    if (options.recordingConsented) {
+    if (options.recordingConsented && typeof MediaRecorder !== 'undefined') {
       this.recordingDest = this.audioCtx.createMediaStreamDestination();
       micSource.connect(this.recordingDest);
       this.recordedChunks = [];
-      this.mediaRecorder = new MediaRecorder(this.recordingDest.stream, { mimeType: 'audio/webm' });
-      this.mediaRecorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) this.recordedChunks.push(ev.data);
-      };
-      this.mediaRecorder.start(1000);
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+      try {
+        this.mediaRecorder = mimeType
+          ? new MediaRecorder(this.recordingDest.stream, { mimeType })
+          : new MediaRecorder(this.recordingDest.stream);
+        this.mediaRecorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) this.recordedChunks.push(ev.data);
+        };
+        this.mediaRecorder.start(1000);
+      } catch {
+        this.mediaRecorder = null;
+      }
     }
 
     this.startAudioMeterLoop();
@@ -537,24 +548,35 @@ export class RealtimeVoiceClient {
     }
   }
 
-  private startAudioMeterLoop() {
-    const inBins = new Uint8Array(this.inputAnalyser ? this.inputAnalyser.frequencyBinCount : 64);
-    const outBins = new Uint8Array(this.outputAnalyser ? this.outputAnalyser.frequencyBinCount : 64);
+  private inBins: Uint8Array<ArrayBuffer> | null = null;
+  private outBins: Uint8Array<ArrayBuffer> | null = null;
 
-    const tick = () => {
-      if (this.inputAnalyser) {
-        this.inputAnalyser.getByteFrequencyData(inBins);
-        const avgIn = this.muted
-          ? 0
-          : inBins.reduce((sum, v) => sum + v, 0) / Math.max(1, inBins.length) / 255;
-        this.callbacks.onInputLevel(avgIn, inBins);
-      }
-      if (this.outputAnalyser) {
-        this.outputAnalyser.getByteFrequencyData(outBins);
-        const avgOut = outBins.reduce((sum, v) => sum + v, 0) / Math.max(1, outBins.length) / 255;
-        this.callbacks.onOutputLevel(avgOut, outBins);
-      }
+  private startAudioMeterLoop() {
+    this.inBins = new Uint8Array(this.inputAnalyser ? this.inputAnalyser.frequencyBinCount : 64);
+    this.outBins = new Uint8Array(this.outputAnalyser ? this.outputAnalyser.frequencyBinCount : 64);
+    let lastTick = 0;
+
+    const tick = (now: number) => {
       this.meterRaf = requestAnimationFrame(tick);
+      if (now - lastTick < 32) return; // ~30fps cap saves CPU/battery on mobile
+      lastTick = now;
+
+      if (this.inputAnalyser && this.inBins) {
+        this.inputAnalyser.getByteFrequencyData(this.inBins);
+        let sum = 0;
+        if (!this.muted) {
+          for (let i = 0; i < this.inBins.length; i++) sum += this.inBins[i];
+        }
+        const avgIn = sum / Math.max(1, this.inBins.length) / 255;
+        this.callbacks.onInputLevel(avgIn, this.inBins);
+      }
+      if (this.outputAnalyser && this.outBins) {
+        this.outputAnalyser.getByteFrequencyData(this.outBins);
+        let sum = 0;
+        for (let i = 0; i < this.outBins.length; i++) sum += this.outBins[i];
+        const avgOut = sum / Math.max(1, this.outBins.length) / 255;
+        this.callbacks.onOutputLevel(avgOut, this.outBins);
+      }
     };
     this.meterRaf = requestAnimationFrame(tick);
   }

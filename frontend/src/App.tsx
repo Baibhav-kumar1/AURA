@@ -116,7 +116,7 @@ export function App() {
     <div className="relative min-h-screen text-slate-100 flex flex-col">
       <AmbientBackdrop orbState={orbState} />
       {/* Minimal Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#040712]/65 backdrop-blur-2xl">
+      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#040712]/90 md:bg-[#040712]/65 md:backdrop-blur-2xl">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"

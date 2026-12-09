@@ -1,11 +1,16 @@
 import React, { useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
 import type { OrbState } from '../types';
+
+export interface AudioLevelsData {
+  inputLevel: number;
+  outputLevel: number;
+  inputBins: Uint8Array | null;
+  outputBins: Uint8Array | null;
+}
 
 interface AIOrbProps {
   state: OrbState;
-  inputLevel: number;
-  outputLevel: number;
+  levelsRef: React.MutableRefObject<AudioLevelsData>;
   accentColor?: string;
   onClick?: () => void;
 }
@@ -22,17 +27,16 @@ const STATE_PALETTE: Record<OrbState, { core: string; secondary: string; ring: s
 
 export const AIOrb: React.FC<AIOrbProps> = ({
   state,
-  inputLevel,
-  outputLevel,
+  levelsRef,
   accentColor,
   onClick,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const levelRef = useRef({ input: 0, output: 0, state });
+  const stateRef = useRef<OrbState>(state);
 
   useEffect(() => {
-    levelRef.current = { input: inputLevel, output: outputLevel, state };
-  }, [inputLevel, outputLevel, state]);
+    stateRef.current = state;
+  }, [state]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -40,13 +44,20 @@ export const AIOrb: React.FC<AIOrbProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const isMobile = window.innerWidth < 768;
     let rafId = 0;
+    let lastDraw = 0;
     let phase = 0;
     let smoothAmp = 0;
 
-    const render = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const size = 340;
+    const render = (now: number) => {
+      rafId = requestAnimationFrame(render);
+      // 30fps on mobile, 60fps on desktop
+      if (isMobile && now - lastDraw < 32) return;
+      lastDraw = now;
+
+      const dpr = isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      const size = 320;
       if (canvas.width !== size * dpr) {
         canvas.width = size * dpr;
         canvas.height = size * dpr;
@@ -54,55 +65,54 @@ export const AIOrb: React.FC<AIOrbProps> = ({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, size, size);
 
-      const { input, output, state: curState } = levelRef.current;
+      const curState = stateRef.current;
+      const { inputLevel, outputLevel } = levelsRef.current;
       const palette = STATE_PALETTE[curState] || STATE_PALETTE.idle;
       const targetAmp =
         curState === 'speaking'
-          ? Math.min(1, output * 2.7 + 0.18)
+          ? Math.min(1, outputLevel * 2.7 + 0.18)
           : curState === 'listening'
-            ? Math.min(1, input * 2.5 + 0.1)
+            ? Math.min(1, inputLevel * 2.5 + 0.1)
             : curState === 'processing'
               ? 0.28
               : curState === 'interrupted'
                 ? 0.6
                 : 0.05;
 
-      smoothAmp += (targetAmp - smoothAmp) * 0.16;
-      phase += curState === 'processing' ? 0.05 : curState === 'speaking' ? 0.036 : 0.016;
+      smoothAmp += (targetAmp - smoothAmp) * (isMobile ? 0.22 : 0.16);
+      const dtScale = isMobile ? 1.6 : 1;
+      phase += (curState === 'processing' ? 0.05 : curState === 'speaking' ? 0.036 : 0.016) * dtScale;
 
       const cx = size / 2;
       const cy = size / 2;
-      const baseRadius = 86 + smoothAmp * 20;
+      const baseRadius = 82 + smoothAmp * 19;
 
-      // Deep volumetric halo
-      const bloom = ctx.createRadialGradient(cx, cy, baseRadius * 0.3, cx, cy, baseRadius * 1.85);
+      const bloom = ctx.createRadialGradient(cx, cy, baseRadius * 0.3, cx, cy, baseRadius * 1.8);
       bloom.addColorStop(0, palette.glow);
-      bloom.addColorStop(0.55, 'rgba(56, 189, 248, 0.09)');
+      bloom.addColorStop(0.55, 'rgba(56, 189, 248, 0.08)');
       bloom.addColorStop(1, 'rgba(3, 5, 13, 0)');
       ctx.fillStyle = bloom;
       ctx.beginPath();
-      ctx.arc(cx, cy, baseRadius * 1.85, 0, Math.PI * 2);
+      ctx.arc(cx, cy, baseRadius * 1.8, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle rotating dashed telemetry halo
       if (curState !== 'disconnected') {
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(phase * 0.35);
         ctx.setLineDash([4, 10]);
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.arc(0, 0, baseRadius + 30, 0, Math.PI * 2);
+        ctx.arc(0, 0, baseRadius + 28, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Multi-shell organic plasma rings
-      const rings = curState === 'disconnected' ? 1 : 4;
+      const rings = curState === 'disconnected' ? 1 : isMobile ? 3 : 4;
+      const points = isMobile ? 64 : 100;
       for (let r = 0; r < rings; r++) {
         ctx.beginPath();
-        const points = 110;
         const ringOffset = r * 1.25;
         const ampScale = (curState === 'idle' ? 2.4 : 4.2 + smoothAmp * 16) * (1 - r * 0.16);
 
@@ -124,7 +134,6 @@ export const AIOrb: React.FC<AIOrbProps> = ({
         ctx.stroke();
       }
 
-      // Core 3D glassmorphic plasma sphere
       ctx.globalAlpha = 1;
       const coreR = baseRadius * 0.88;
       const coreGrad = ctx.createRadialGradient(
@@ -146,16 +155,14 @@ export const AIOrb: React.FC<AIOrbProps> = ({
       ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Inner specular rim highlight
       ctx.strokeStyle = 'rgba(224, 231, 255, 0.35)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(cx, cy, coreR - 1, -Math.PI * 0.85, -Math.PI * 0.18);
       ctx.stroke();
 
-      // Processing / connecting orbital satellites
       if (curState === 'processing' || curState === 'connecting') {
-        const orbitR = baseRadius + 24;
+        const orbitR = baseRadius + 22;
         for (let k = 0; k < 3; k++) {
           const a = phase * 2.4 + (k * Math.PI * 2) / 3;
           const px = cx + Math.cos(a) * orbitR;
@@ -166,33 +173,20 @@ export const AIOrb: React.FC<AIOrbProps> = ({
           ctx.fill();
         }
       }
-
-      rafId = requestAnimationFrame(render);
     };
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [accentColor]);
+  }, [accentColor, levelsRef]);
 
   return (
-    <motion.button
+    <button
       type="button"
       onClick={onClick}
       aria-label="Talk to your AI Mentor"
-      whileHover={{ scale: 1.025 }}
-      whileTap={{ scale: 0.965 }}
-      animate={{
-        scale:
-          state === 'interrupted'
-            ? [1.06, 0.96, 1]
-            : state === 'speaking'
-              ? 1 + Math.min(0.08, outputLevel * 0.16)
-              : 1,
-      }}
-      transition={{ duration: 0.24 }}
-      className="relative flex items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70 cursor-pointer"
+      className="relative flex items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70 active:scale-95 transition-transform duration-150 cursor-pointer"
     >
-      <canvas ref={canvasRef} className="w-[270px] h-[270px] sm:w-[340px] sm:h-[340px]" />
-    </motion.button>
+      <canvas ref={canvasRef} className="w-[240px] h-[240px] sm:w-[320px] sm:h-[320px]" />
+    </button>
   );
 };

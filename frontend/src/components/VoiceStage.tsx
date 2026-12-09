@@ -26,7 +26,7 @@ import type {
   VoiceCatalog,
   VoiceProvider,
 } from '../types';
-import { AIOrb } from './AIOrb';
+import { AIOrb, type AudioLevelsData } from './AIOrb';
 import { AudioWaveform } from './AudioWaveform';
 
 interface VoiceStageProps {
@@ -59,10 +59,12 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
   onOrbStateChange,
 }) => {
   const [orbState, setOrbState] = useState<OrbState>('idle');
-  const [inputLevel, setInputLevel] = useState(0);
-  const [outputLevel, setOutputLevel] = useState(0);
-  const [inputBins, setInputBins] = useState<Uint8Array | null>(null);
-  const [outputBins, setOutputBins] = useState<Uint8Array | null>(null);
+  const audioLevelsRef = useRef<AudioLevelsData>({
+    inputLevel: 0,
+    outputLevel: 0,
+    inputBins: null,
+    outputBins: null,
+  });
 
   const [mode, setMode] = useState<ConversationMode>('mentor');
   const [provider, setProvider] = useState<VoiceProvider>('openai');
@@ -206,12 +208,12 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
       const client = new RealtimeVoiceClient({
         onStateChange: (next) => setOrbState(next),
         onInputLevel: (lvl, bins) => {
-          setInputLevel(lvl);
-          setInputBins(new Uint8Array(bins));
+          audioLevelsRef.current.inputLevel = lvl;
+          audioLevelsRef.current.inputBins = bins;
         },
         onOutputLevel: (lvl, bins) => {
-          setOutputLevel(lvl);
-          setOutputBins(new Uint8Array(bins));
+          audioLevelsRef.current.outputLevel = lvl;
+          audioLevelsRef.current.outputBins = bins;
         },
         onLiveCaption: (role, text) => setLiveCaption({ role, text }),
         onTurnComplete: (turns) => {
@@ -355,16 +357,16 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
 
       {/* Central Voice Stage */}
       <div className="flex flex-col items-center justify-center flex-1 w-full max-w-2xl my-4 relative">
-        {/* Ambient backdrop glow */}
+        {/* Ambient backdrop glow (pure gradient, zero blur pass) */}
         <div
-          className="absolute inset-0 -z-10 pointer-events-none blur-3xl opacity-35 transition-all duration-700"
+          className="absolute inset-0 -z-10 pointer-events-none opacity-65 transition-opacity duration-500"
           style={{
             background:
               orbState === 'speaking'
-                ? 'radial-gradient(circle, rgba(139,92,246,0.45) 0%, transparent 65%)'
+                ? 'radial-gradient(circle, rgba(139,92,246,0.28) 0%, transparent 64%)'
                 : orbState === 'listening'
-                  ? 'radial-gradient(circle, rgba(56,189,248,0.38) 0%, transparent 65%)'
-                  : 'radial-gradient(circle, rgba(99,102,241,0.25) 0%, transparent 65%)',
+                  ? 'radial-gradient(circle, rgba(56,189,248,0.24) 0%, transparent 64%)'
+                  : 'radial-gradient(circle, rgba(99,102,241,0.16) 0%, transparent 64%)',
           }}
         />
 
@@ -382,8 +384,7 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
         {/* Central Animated AI Orb */}
         <AIOrb
           state={orbState}
-          inputLevel={inputLevel}
-          outputLevel={outputLevel}
+          levelsRef={audioLevelsRef}
           accentColor={activeMentor?.accent_color}
           onClick={isSessionActive ? undefined : () => void beginConversation()}
         />
@@ -404,7 +405,7 @@ export const VoiceStage: React.FC<VoiceStageProps> = ({
 
         {/* Audio Waveform Visualization */}
         <div className="mt-3">
-          <AudioWaveform state={orbState} inputBins={inputBins} outputBins={outputBins} />
+          <AudioWaveform state={orbState} levelsRef={audioLevelsRef} />
         </div>
 
         {/* Live Tool or Emotional Context Pulse */}
